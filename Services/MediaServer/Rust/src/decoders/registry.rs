@@ -6,7 +6,7 @@
 
 use libaudio_rust::sample_specification::SampleSpecification;
 use libmedia_rust::audio_decoder_registry::{AudioDecoderRegistration, CreatedAudioDecoder};
-use libmedia_rust::codec_id::track_type_from_codec_id;
+use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::decoder_capabilities::{CodecQuery, DecoderCapabilities};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
@@ -44,11 +44,16 @@ pub fn install_video_decoders(sets: Vec<VideoDecoderSet>) {
 
 pub fn video_decoder_capabilities(codec: &ParsedCodec) -> Option<DecoderCapabilities> {
     let codec_query = CodecQuery::new(codec);
-    installed_video_decoder_sets().iter().find_map(|set| match set {
+    let capabilities = installed_video_decoder_sets().iter().find_map(|set| match set {
         VideoDecoderSet::Registrations(registrations) => video_decoder_set_capabilities(registrations, &codec_query),
         VideoDecoderSet::Delegated(delegated) => (delegated.capabilities)(codec),
         VideoDecoderSet::Wrapping(_) => None,
-    })
+    })?;
+    // Local patch: hide software-only AV1 so sites like YouTube pick VP9, which VA-API decodes here.
+    if codec.codec_id() == CodecID::AV1 && !capabilities.power_efficient {
+        return None;
+    }
+    Some(capabilities)
 }
 
 // Creates the highest-priority decoder that can decode the codec, or if a selection is given, the first after it.
